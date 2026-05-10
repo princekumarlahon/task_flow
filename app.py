@@ -1,8 +1,3 @@
-"""
-Smart Task Management System
-Flask + PostgreSQL + WebSockets + Pandas/NumPy
-"""
-
 import os
 import json
 from datetime import datetime, timezone
@@ -16,17 +11,11 @@ import bcrypt
 import pandas as pd
 import numpy as np
 
-# ---------------------------------------------------------------------------
-# App & SocketIO setup
-# ---------------------------------------------------------------------------
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-in-prod")
 
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
-# ---------------------------------------------------------------------------
-# Database helpers
-# ---------------------------------------------------------------------------
 DB_URL = os.environ.get(
     "DATABASE_URL",
     "postgresql://postgres:postgres@localhost:5432/task_manager"
@@ -80,9 +69,6 @@ def init_db():
     conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Auth decorator
-# ---------------------------------------------------------------------------
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -94,9 +80,6 @@ def login_required(f):
     return decorated
 
 
-# ---------------------------------------------------------------------------
-# Analytics helper  (Pandas + NumPy)
-# ---------------------------------------------------------------------------
 def compute_analytics(user_id: int) -> dict:
     """Return task statistics using Pandas & NumPy."""
     conn = get_db()
@@ -128,16 +111,13 @@ def compute_analytics(user_id: int) -> dict:
     pending     = int((df["status"] == "pending").sum())
     in_progress = int((df["status"] == "in_progress").sum())
 
-    # NumPy: completion percentage rounded to 2 decimals
     completion_pct = float(np.round((completed / total) * 100, 2)) if total else 0.0
 
-    # Priority distribution
     priority_dist = df["priority"].value_counts().reindex(
         ["low", "medium", "high"], fill_value=0
     ).to_dict()
     priority_dist = {k: int(v) for k, v in priority_dist.items()}
 
-    # Average tasks created per calendar day
     day_counts = df.groupby(df["created_at"].dt.date).size()
     avg_tasks_per_day = float(np.round(day_counts.mean(), 2)) if len(day_counts) else 0.0
 
@@ -151,10 +131,6 @@ def compute_analytics(user_id: int) -> dict:
         "avg_tasks_per_day": avg_tasks_per_day,
     }
 
-
-# ---------------------------------------------------------------------------
-# Page routes
-# ---------------------------------------------------------------------------
 @app.route("/")
 def index():
     if "user_id" in session:
@@ -178,9 +154,6 @@ def dashboard():
     return render_template("dashboard.html", username=session.get("username"))
 
 
-# ---------------------------------------------------------------------------
-# Auth API
-# ---------------------------------------------------------------------------
 @app.route("/api/auth/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True) or {}
@@ -243,10 +216,6 @@ def logout():
     session.clear()
     return jsonify({"message": "Logged out"}), 200
 
-
-# ---------------------------------------------------------------------------
-# Task CRUD API
-# ---------------------------------------------------------------------------
 @app.route("/api/tasks", methods=["GET"])
 @login_required
 def get_tasks():
@@ -304,7 +273,6 @@ def add_task():
     cur.close()
     conn.close()
 
-    # Broadcast via WebSocket
     socketio.emit("task_added", serialize_task(task), room=f"user_{session['user_id']}")
     return jsonify(task), 201
 
@@ -315,7 +283,6 @@ def update_task(task_id):
     data     = request.get_json(silent=True) or {}
     user_id  = session["user_id"]
 
-    # Fetch existing
     conn = get_db()
     cur  = conn.cursor()
     cur.execute("SELECT * FROM tasks WHERE id = %s AND user_id = %s", (task_id, user_id))
@@ -370,20 +337,12 @@ def delete_task(task_id):
     socketio.emit("task_deleted", {"id": task_id}, room=f"user_{user_id}")
     return jsonify({"message": "Task deleted"}), 200
 
-
-# ---------------------------------------------------------------------------
-# Analytics API
-# ---------------------------------------------------------------------------
 @app.route("/api/analytics", methods=["GET"])
 @login_required
 def analytics():
     data = compute_analytics(session["user_id"])
     return jsonify(data), 200
 
-
-# ---------------------------------------------------------------------------
-# WebSocket events
-# ---------------------------------------------------------------------------
 @socketio.on("join")
 def on_join(data):
     if "user_id" in session:
@@ -398,10 +357,6 @@ def on_leave(data):
         room = f"user_{session['user_id']}"
         leave_room(room)
 
-
-# ---------------------------------------------------------------------------
-# Entrypoint
-# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     init_db()
     socketio.run(app, debug=True, host="0.0.0.0", port=5000)
